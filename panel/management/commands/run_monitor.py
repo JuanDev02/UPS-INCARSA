@@ -4,11 +4,14 @@ import time
 import threading
 from datetime import datetime, timedelta
 
+from concurrent.futures import ThreadPoolExecutor
+
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.db import connection
 
-from panel.models import UPSDevice, TelemetryLog, PowerEvent
+from panel.models import UPSDevice, TelemetryLog, PowerEvent, Radioenlaces
+from panel.radio_utils import check_radioenlace_status, send_radio_telegram_alert
 
 
 # Constantes de conexión y latido (sincronizadas con el nuevo firmware del ESP32)
@@ -506,9 +509,44 @@ def run_supervisor_loop(log_interval=60, stop_event=None):
             w.stop()
 
 
+def run_radioenlaces_loop(stop_event=None, interval=15):
+    """
+    Bucle continuo en segundo plano que verifica periódicamente el estado de todos
+    los radioenlaces y envía alerta por Telegram cuando alguno cambia de estado.
+    """
+    try:
+        while not (stop_event and stop_event.is_set()):
+            try:
+                radios = list(Radioenlaces.objects.all())
+                if radios:
+                    def _check(radio):
+                        new_state = check_radioenlace_status(radio)
+                        if radio.state != new_state:
+                            prev_state = radio.state
+                            radio.state = new_state
+                            radio.save(update_fields=['state'])
+                            ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                            print(f"[{ts}] [RADIOENLACE] {radio.zone} - {radio.area} ({radio.publicIP}:{radio.port}): {prev_state} -> {new_state}")
+                            send_radio_telegram_alert(radio, new_state)
+
+                    with ThreadPoolExecutor(max_workers=min(10, len(radios))) as pool:
+                        list(pool.map(_check, radios))
+            except Exception as e:
+                print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [RADIOENLACE] Error en verificación: {e}")
+            finally:
+                connection.close()
+
+            for _ in range(interval):
+                if stop_event and stop_event.is_set():
+                    break
+                time.sleep(1)
+    except Exception as e:
+        print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [RADIOENLACE] Bucle detenido: {e}")
+
+
 def start_monitor_in_background(log_interval=60):
     """
-    Inicia el bucle supervisor multi-UPS en un hilo demonio en segundo plano.
+    Inicia el bucle supervisor multi-UPS y el monitor de radioenlaces en segundo plano.
     Evita arrancar duplicados si ya está corriendo en este proceso.
     """
     global _supervisor_thread, _supervisor_stop_event
@@ -524,9 +562,18 @@ def start_monitor_in_background(log_interval=60):
             daemon=True
         )
         _supervisor_thread.start()
+
+        radio_thread = threading.Thread(
+            target=run_radioenlaces_loop,
+            kwargs={'stop_event': _supervisor_stop_event, 'interval': 15},
+            name="RadioenlaceSupervisorThread",
+            daemon=True
+        )
+        radio_thread.start()
+
         print("\n" + "="*65)
-        print("  [+] [CENTINELA] Monitor Multi-UPS iniciado en segundo plano")
-        print("  [*] Enlace continuo con ESP32 activo")
+        print("  [+] [CENTINELA] Monitor Multi-UPS y Radioenlaces ")
+        print("  [*] Enlace continuo con ESP32 y antenas activo")
         print("="*65 + "\n")
         return _supervisor_thread
 
@@ -557,6 +604,13 @@ class Command(BaseCommand):
         log_interval = options.get('interval', 60)
         self.stdout.write(self.style.SUCCESS(f"=== INICIANDO SERVICIO MULTI-UPS (Guardado en BD cada {log_interval}s) ==="))
         stop_event = threading.Event()
+        radio_thread = threading.Thread(
+            target=run_radioenlaces_loop,
+            kwargs={'stop_event': stop_event, 'interval': 15},
+            name="RadioenlaceSupervisorThread",
+            daemon=True
+        )
+        radio_thread.start()
         try:
             run_supervisor_loop(log_interval=log_interval, stop_event=stop_event)
         except KeyboardInterrupt:

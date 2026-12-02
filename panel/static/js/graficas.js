@@ -26,28 +26,18 @@
     };
   }
 
-  function seededRandom(seed){
-    let s = seed % 2147483647; if(s<=0) s += 2147483646;
-    return function(){ s = s*16807 % 2147483647; return (s-1)/2147483646; };
-  }
-
   function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
-
-  function genSeries(seed, n, base, spread, driftMax){
-    const rand = seededRandom(seed);
-    const arr = []; let v = base; let drift = 0;
-    for(let i=0; i<n; i++){
-      drift += (rand()-0.5)*driftMax;
-      drift = clamp(drift, -spread, spread);
-      v = base + drift + (rand()-0.5)*spread*0.3;
-      arr.push(v);
-    }
-    return arr;
-  }
 
   function renderStats(containerId, values, unit){
     const el = document.getElementById(containerId);
     if(!el) return;
+    if(!values || values.length === 0){
+      el.innerHTML =
+        '<div class="stat-chip"><div class="k">Mínimo</div><div class="v mono">—</div></div>'+
+        '<div class="stat-chip"><div class="k">Promedio</div><div class="v mono">—</div></div>'+
+        '<div class="stat-chip"><div class="k">Máximo</div><div class="v mono">—</div></div>';
+      return;
+    }
     const min = Math.min(...values), max = Math.max(...values), avg = values.reduce((a,b)=>a+b,0)/values.length;
     el.innerHTML =
       '<div class="stat-chip"><div class="k">Mínimo</div><div class="v mono">'+min.toFixed(1)+unit+'</div></div>'+
@@ -141,7 +131,6 @@
     };
   }
 
-  const rangeSeeds = {'1h':11, '24h':22, '7d':33, '30d':44};
   const rangePoints = {'1h':30, '24h':24, '7d':7, '30d':30};
 
   function genTimeLabels(range, count){
@@ -204,15 +193,14 @@
       isFetchingHistorico = false;
     }
 
-    // Fallback con series simuladas si no hay registros o falla la conexión
+    // Si no hay registros históricos en el servidor, dejamos las series vacías (sin inventar datos)
     if(!labels || labels.length === 0){
-      const n = rangePoints[currentRange], seed = rangeSeeds[currentRange];
-      labels = genTimeLabels(currentRange, n);
-      vin = genSeries(seed, n, 120, 4, 2.2);
-      vout = genSeries(seed+1, n, 120, 2, 1.2);
-      load = genSeries(seed+2, n, 46, 18, 6);
-      temp = genSeries(seed+3, n, 29, 5, 1.5);
-      batt = genSeries(seed+4, n, 92, 14, 5).map(v=>clamp(v,0,100));
+      labels = [];
+      vin = [];
+      vout = [];
+      load = [];
+      temp = [];
+      batt = [];
     }
 
     const radius = labels.length > 20 ? 0 : 2;

@@ -67,64 +67,8 @@
     }, 3200);
   }
 
-  // Ayudantes matemáticos para simulación de lecturas físicas fluctuantes
-  function rnd(base, spread){ return base + (Math.random() - 0.5) * spread; }
+  // Ayudantes matemáticos
   function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
-
-  // Catálogo de sedes en Colombia para distribución del inventario
-  const fleetLocs = [
-    ['Sala de Servidores', 'Bogotá'], ['Oficina Cali', 'Cali'], ['Datacenter Sur', 'Bogotá'], ['Bodega Norte', 'Medellín'],
-    ['Piso 3 · Administración', 'Bogotá'], ['Planta Eléctrica', 'Barranquilla'], ['Torre B · Rack 2', 'Bogotá'],
-    ['Sucursal Medellín', 'Medellín'], ['Almacén Central', 'Cali'], ['Recepción Principal', 'Bogotá'],
-    ['Centro de Datos', 'Bucaramanga'], ['Rack Telecom', 'Pereira']
-  ];
-
-  /**
-   * Genera el catálogo inicial de 30 equipos con estados simulados:
-   * - En red normal (verde)
-   * - En batería (rojo)
-   * - Desconectadas sin comunicación (ámbar)
-   * @returns {Array<Object>} Lista de 30 objetos UPS.
-   */
-  function buildFleetData(){
-    const batteryIdx = [3, 11, 19];
-    const offlineIdx = [8, 24];
-    const items = [];
-    for(let i = 0; i < 30; i++){
-      const loc = fleetLocs[i % fleetLocs.length];
-      let status = 'online';
-      if(batteryIdx.includes(i)) status = 'battery';
-      if(offlineIdx.includes(i)) status = 'offline';
-      const battery = status === 'offline' ? null : Math.round(clamp(rnd(status === 'battery' ? 55 : 90, status === 'battery' ? 40 : 16), 4, 100));
-      const load = status === 'offline' ? null : Math.round(clamp(rnd(46, 22), 5, 98));
-      items.push({
-        id: i + 1,
-        name: 'UPS-' + String(i + 1).padStart(2, '0'),
-        loc: loc[0] + ' · ' + loc[1],
-        status,
-        battery,
-        load,
-        alert: status === 'offline' || (battery !== null && battery < 20)
-      });
-    }
-    return items;
-  }
-
-  /**
-   * Genera el historial inicial de auditoría para la pestaña de Eventos.
-   * Simula cortes de energía previos, caídas de enlace TCP y sobretensiones.
-   * @returns {Array<Object>} Lista de eventos históricos.
-   */
-  function seedEventsData(){
-    const now = Date.now();
-    return [
-      {tipo: 'battery', label: 'Modo batería', inicio: new Date(now - 3600e3 * 5), fin: new Date(now - 3600e3 * 5 + 228e3), dur: '3m 48s', detalle: 'Corte de red detectado — recuperado automáticamente'},
-      {tipo: 'comm', label: 'Desconexión TCP', inicio: new Date(now - 3600e3 * 20), fin: new Date(now - 3600e3 * 20 + 9e3), dur: '9s', detalle: 'Pérdida momentánea de enlace con el ESP32'},
-      {tipo: 'info', label: 'Sobretensión detectada', inicio: new Date(now - 3600e3 * 30), fin: new Date(now - 3600e3 * 30 + 2e3), dur: '2s', detalle: 'Pico de 134V en entrada'},
-      {tipo: 'battery', label: 'Modo batería', inicio: new Date(now - 3600e3 * 48), fin: new Date(now - 3600e3 * 48 + 612e3), dur: '10m 12s', detalle: 'Corte de red prolongado'},
-      {tipo: 'comm', label: 'Reconexión establecida', inicio: new Date(now - 3600e3 * 72), fin: new Date(now - 3600e3 * 72), dur: '—', detalle: 'Enlace restablecido tras reinicio del ESP32'}
-    ];
-  }
 
   // Mensajes secuenciales que se muestran durante la animación del preloader
   const bootSteps = [
@@ -144,7 +88,8 @@
      ========================================================================== */
 
   document.addEventListener('alpine:init', () => {
-    Alpine.data('centinelaApp', () => ({
+    Alpine.data('centinelaApp', () => {
+      const app = {
 
       /* ------------------------------------------------------------------------
          [SECCIÓN 1] MÁQUINA DE PANTALLAS Y GESTIÓN DE TEMAS (DARK / LIGHT)
@@ -332,7 +277,7 @@
        * o si está inspeccionando los detalles de una UPS individual.
        */
       get isGlobalView() {
-        return this.currentView === 'panel' || this.currentView === 'config';
+        return this.currentView === 'panel' || this.currentView === 'config' || this.currentView === 'Radioenlaces';
       },
 
       /**
@@ -348,6 +293,9 @@
         this.mobileMenuOpen = false;
         if(view === 'config' && this.user?.is_admin){
           this.fetchUsers();
+        }
+        if(view === 'Radioenlaces'){
+          this.fetchRadioenlaces().then(() => this.verifyRadioenlaces(true));
         }
         if(view === 'historico' && typeof window.renderHistorico === 'function'){
           setTimeout(() => window.renderHistorico(this.currentRange, this.selectedDevice.id), 50);
@@ -747,6 +695,9 @@
          ------------------------------------------------------------------------ */
       events: [],
       eventFilter: 'todos',
+      eventPage: 1,
+      eventPageSize: 10,
+      eventPageSizes: [10, 25, 50, 100],
 
       /**
        * Consulta los eventos reales desde la API REST /api/eventos/
@@ -755,16 +706,19 @@
         try {
           const devId = this.selectedDevice?.id;
           const filterParam = this.eventFilter !== 'todos' ? `&tipo=${this.eventFilter}` : '';
-          const url = devId ? `/api/dispositivos/${devId}/eventos/?limit=50${filterParam}` : `/api/eventos/?limit=50${filterParam}`;
+          const url = devId ? `/api/dispositivos/${devId}/eventos/?limit=500${filterParam}` : `/api/eventos/?limit=500${filterParam}`;
           const res = await fetch(url);
           const data = await res.json();
-          if(data.ok && Array.isArray(data.events) && data.events.length > 0) {
+          if(data.ok && Array.isArray(data.events)) {
             this.events = data.events;
-          } else if(this.events.length === 0) {
-            this.events = seedEventsData();
+          } else {
+            this.events = [];
+          }
+          if(this.eventPage > this.totalEventPages && this.totalEventPages > 0) {
+            this.eventPage = this.totalEventPages;
           }
         } catch(e) {
-          if(this.events.length === 0) this.events = seedEventsData();
+          if(!this.events) this.events = [];
         }
       },
 
@@ -773,6 +727,114 @@
        */
       get filteredEvents() {
         return this.events.filter(e => this.eventFilter === 'todos' || e.tipo === this.eventFilter);
+      },
+
+      /**
+       * Getter computado: Total de páginas calculadas según los eventos filtrados.
+       */
+      get totalEventPages() {
+        return Math.max(1, Math.ceil(this.filteredEvents.length / this.eventPageSize));
+      },
+
+      /**
+       * Getter computado: Retorna únicamente los eventos correspondientes a la página activa.
+       */
+      get paginatedEvents() {
+        const total = this.filteredEvents.length;
+        if (total === 0) return [];
+        if (this.eventPage > this.totalEventPages) {
+          this.eventPage = this.totalEventPages;
+        }
+        const start = (this.eventPage - 1) * this.eventPageSize;
+        return this.filteredEvents.slice(start, start + this.eventPageSize);
+      },
+
+      /**
+       * Resumen informativo de la paginación (ej: "Mostrando 1–10 de 25 eventos").
+       */
+      get eventPaginationText() {
+        const total = this.filteredEvents.length;
+        if (total === 0) return '0 eventos';
+        const start = (this.eventPage - 1) * this.eventPageSize + 1;
+        const end = Math.min(this.eventPage * this.eventPageSize, total);
+        return `Mostrando ${start}–${end} de ${total} eventos`;
+      },
+
+      /**
+       * Lista de números de página con elipsis (...) para navegación compacta y limpia.
+       */
+      get eventPageNumbers() {
+        const total = this.totalEventPages;
+        const current = this.eventPage;
+        if (total <= 7) {
+          return Array.from({ length: total }, (_, i) => i + 1);
+        }
+        const pages = [];
+        pages.push(1);
+        if (current > 3) {
+          pages.push('...');
+        }
+        const start = Math.max(2, current - 1);
+        const end = Math.min(total - 1, current + 1);
+        for (let i = start; i <= end; i++) {
+          pages.push(i);
+        }
+        if (current < total - 2) {
+          pages.push('...');
+        }
+        pages.push(total);
+        return pages;
+      },
+
+      /**
+       * Navega a un número de página específico.
+       * @param {number|string} p - Número de página destino.
+       */
+      goToEventPage(p) {
+        if (p === '...' || p === this.eventPage) return;
+        const pageNum = Number(p);
+        if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= this.totalEventPages) {
+          this.eventPage = pageNum;
+        }
+      },
+
+      /**
+       * Navega a la página siguiente si existe.
+       */
+      nextEventPage() {
+        if (this.eventPage < this.totalEventPages) {
+          this.eventPage++;
+        }
+      },
+
+      /**
+       * Navega a la página anterior si existe.
+       */
+      prevEventPage() {
+        if (this.eventPage > 1) {
+          this.eventPage--;
+        }
+      },
+
+      /**
+       * Ajusta la cantidad de eventos por página y reinicia a la primera página.
+       * @param {number|string} size - Cantidad deseada por página.
+       */
+      changeEventPageSize(size) {
+        const parsed = parseInt(size, 10);
+        if (!isNaN(parsed) && parsed > 0) {
+          this.eventPageSize = parsed;
+          this.eventPage = 1;
+        }
+      },
+
+      /**
+       * Cambia el filtro de categoría y resetea a la primera página.
+       * @param {string} filter - 'todos' | 'battery' | 'comm' | 'info'
+       */
+      setEventFilter(filter) {
+        this.eventFilter = filter;
+        this.eventPage = 1;
       },
 
       /**
@@ -803,18 +865,44 @@
 
       /**
        * Construye y descarga un archivo CSV con las filas de la auditoría.
+       * Compatible con Excel (BOM UTF-8) y respeta el filtro activo.
        */
       exportCsv() {
-        const rows = [['Tipo', 'Inicio', 'Fin', 'Duración', 'Detalle']].concat(
-          this.events.map(e => [e.label, this.fmtDate(e.inicio), e.fin ? this.fmtDate(e.fin) : '', e.dur, e.detalle])
+        const list = (this.filteredEvents && this.filteredEvents.length > 0) ? this.filteredEvents : this.events;
+        if (!list || list.length === 0) {
+          toast('No hay eventos disponibles para exportar', 'warn');
+          return;
+        }
+
+        const headers = ['Tipo', 'Inicio', 'Fin', 'Duración', 'Detalle'];
+        const rows = [headers].concat(
+          list.map(e => [
+            e.label || e.tipo || 'Evento',
+            this.fmtDate(e.inicio),
+            e.fin ? this.fmtDate(e.fin) : '—',
+            e.dur || '—',
+            (e.detalle || '').replace(/\r?\n/g, ' ')
+          ])
         );
-        const csv = rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
-        const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+
+        const csvContent = rows
+          .map(row => row.map(cell => '"' + String(cell).replace(/"/g, '""') + '"').join(','))
+          .join('\r\n');
+
+        // \uFEFF permite a Microsoft Excel en Windows reconocer acentos y caracteres UTF-8
+        const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'centinela_eventos.csv';
+        const url = URL.createObjectURL(blob);
+        const filterSlug = this.eventFilter !== 'todos' ? `_${this.eventFilter}` : '';
+        const dateStr = new Date().toISOString().slice(0, 10);
+        
+        a.href = url;
+        a.download = `centinela_eventos${filterSlug}_${dateStr}.csv`;
+        document.body.appendChild(a);
         a.click();
-        toast('CSV exportado');
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        toast('CSV exportado correctamente');
       },
 
       /**
@@ -1146,9 +1234,10 @@
           }
         } catch(e) {}
 
-        this.events = seedEventsData();
+        this.events = [];
         this.verifySession();
         this.fetchFleet();
+        this.fetchRadioenlaces();
       },
 
       /**
@@ -1158,7 +1247,7 @@
         try {
           const res = await fetch('/api/flota/');
           const data = await res.json();
-          if(data.ok && Array.isArray(data.devices) && data.devices.length > 0) {
+          if(data.ok && Array.isArray(data.devices)) {
             this.fleet = data.devices;
             this.devices = data.devices.map(d => ({
               id: d.id,
@@ -1169,7 +1258,7 @@
               ip: `${d.host}:${d.port}`,
               status: d.status
             }));
-            if(!this.selectedDevice.id) {
+            if(data.devices.length > 0 && !this.selectedDevice.id) {
               const first = data.devices[0];
               this.selectedDevice.id = first.id;
               this.selectedDevice.name = first.name;
@@ -1177,31 +1266,13 @@
               this.loadDeviceConfig(first.id);
               this.fetchLiveTelemetry(first.id);
             }
-          } else if(this.fleet.length === 0) {
-            this.fleet = buildFleetData();
-            this.devices = this.fleet.map(d => ({
-              id: d.id,
-              name: d.name,
-              loc: d.loc,
-              host: `192.168.1.${50 + d.id}`,
-              port: '7660',
-              ip: `192.168.1.${50 + d.id}:7660`,
-              status: d.status
-            }));
+          } else {
+            this.fleet = [];
+            this.devices = [];
           }
         } catch(e) {
-          if(this.fleet.length === 0) {
-            this.fleet = buildFleetData();
-            this.devices = this.fleet.map(d => ({
-              id: d.id,
-              name: d.name,
-              loc: d.loc,
-              host: `192.168.1.${50 + d.id}`,
-              port: '7660',
-              ip: `192.168.1.${50 + d.id}:7660`,
-              status: d.status
-            }));
-          }
+          if(!this.fleet) this.fleet = [];
+          if(!this.devices) this.devices = [];
         }
       },
 
@@ -1296,22 +1367,36 @@
           }
         }, 5000);
 
-        // Bucle de actualización periódica de la flota cada 10s
+        // Bucle de actualización periódica de la flota y radioenlaces cada 10s (en cualquier pestaña)
         setInterval(() => {
           this.fetchFleet();
+          this.fetchRadioenlaces(true);
         }, 10000);
 
-        // Bucle de latencia simulada del socket TCP cada 4s
+        // Estado de enlace TCP del dispositivo activo cada 3s
         setInterval(() => {
-          const ms = Math.round(rnd(24, 10));
+          const isOnline = (this.activeDeviceStatus === 'online') || (this.telemetry.status !== 'offline');
+          const text = isOnline ? 'Enlace TCP activo' : 'Desconectado';
           const el1 = document.getElementById('pingVal');
           const el2 = document.getElementById('pingVal2');
-          if(el1) el1.textContent = 'Latencia: ' + ms + 'ms';
-          if(el2) el2.textContent = 'Latencia: ' + ms + 'ms';
-        }, 4000);
+          if(el1) el1.textContent = text;
+          if(el2) el2.textContent = text;
+        }, 3000);
       }
 
-    }));
+      };
+
+      if (typeof window.createRadioenlacesModule === 'function') {
+        Object.defineProperties(
+          app,
+          Object.getOwnPropertyDescriptors(
+            window.createRadioenlacesModule({ getCsrfToken, toast })
+          )
+        );
+      }
+
+      return app;
+    });
   });
 
 })();

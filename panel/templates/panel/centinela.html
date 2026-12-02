@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" href="{% static 'icono.png' %}">
 <link rel="apple-touch-icon" href="{% static 'icono.png' %}">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/styles.css' %}?v=2.7">
+<link rel="stylesheet" href="{% static 'css/styles.css' %}?v=3.6">
 </head>
 <body x-data="centinelaApp" :data-theme="theme">
 <div id="bgfx"><span></span><span></span><span></span></div>
@@ -102,6 +102,11 @@
         <button class="nav-link admin-only" x-show="user && user.is_admin" :class="{ 'active': currentView === 'config' }" @click="setView('config')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
           <span>Configuración</span>
+        </button>
+        <button class="nav-link" :class="{ 'active': currentView === 'Radioenlaces'}" @click="setView('Radioenlaces')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg>
+          <span>Radioenlaces</span>
+          <span x-show="radioKpis.offline > 0" x-text="radioKpis.offline" style="background:var(--red); color:#fff; font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; margin-left:4px;"></span>
         </button>
       </div>
 
@@ -307,7 +312,6 @@
         </div>
         <div class="identity-right">
           <div><span x-text="statusTimerLabel">En red hace</span> <span class="val mono" id="upTime" x-text="uptime">00:00:00</span></div>
-          <div>Última lectura <span class="val mono" id="lastRead" x-text="telemetry.lastReadText">hace 1s</span></div>
         </div>
       </div>
 
@@ -368,23 +372,6 @@
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-head">
-          <h3>Acciones rápidas</h3>
-          <span class="sub">Comandos hacia el ESP32</span>
-        </div>
-        <div class="panel-body">
-          <div class="actions-row">
-            <button class="action-btn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg> Prueba de batería (autotest)</button>
-            <button class="action-btn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg> Silenciar beeper</button>
-            <button class="action-btn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/><path d="M12 2v8"/></svg> Reinicio programado</button>
-          </div>
-          <div class="action-note">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-            Deshabilitadas: el firmware actual del ESP32 solo transmite lecturas, aún no acepta comandos entrantes.
-          </div>
-        </div>
-      </div>
     </section>
 
     <!-- ===================== HISTÓRICO ===================== -->
@@ -392,13 +379,13 @@
       <div class="page-head">
         <div>
           <h1>Histórico y tendencias</h1>
-          <p>Calidad de energía a lo largo del tiempo · <span style="display:inline-flex; align-items:center; gap:5px; color:var(--green); font-weight:500;"><span class="dot pulse" style="width:6px; height:6px;"></span> En caliente (3s)</span></p>
+          <p>Calidad de energía a lo largo del tiempo </p>
         </div>
         <div class="seg" id="rangeSeg">
           <button :class="{ active: currentRange === '1h' }" data-range="1h" @click="setRange('1h')">1H</button>
           <button :class="{ active: currentRange === '24h' }" data-range="24h" @click="setRange('24h')">24H</button>
-          <button :class="{ active: currentRange === '7d' }" data-range="7d" @click="setRange('7d')">7D</button>
-          <button :class="{ active: currentRange === '30d' }" data-range="30d" @click="setRange('30d')">30D</button>
+          <!-- <button :class="{ active: currentRange === '7d' }" data-range="7d" @click="setRange('7d')">7D</button>
+          <button :class="{ active: currentRange === '30d' }" data-range="30d" @click="setRange('30d')">30D</button> -->
         </div>
       </div>
 
@@ -444,25 +431,31 @@
       <div class="page-head">
         <div>
           <h1>Registro de eventos</h1>
-          <p>Historial auditable de la UPS y su enlace con el ESP32 · <span style="display:inline-flex; align-items:center; gap:5px; color:var(--green); font-weight:500;"><span class="dot pulse" style="width:6px; height:6px;"></span> En caliente</span></p>
+          <p>Historial auditable de la UPS y su enlace con el ESP32 · <span style="display:inline-flex; align-items:center; gap:5px; color:var(--green); font-weight:500;"><span class="dot pulse" style="width:6px; height:6px;"></span> En vivo</span></p>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn-ghost" id="exportCsv" @click="exportCsv()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg> Exportar CSV</button>
-          <button class="btn-ghost" id="exportPdf" @click="exportPdf()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5"/></svg> Exportar PDF</button>
+        <div class="page-head-actions no-print" style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="btn-ghost" @click="exportCsv()" title="Exportar historial completo a formato CSV">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Exportar CSV</span>
+          </button>
+          <button type="button" class="btn-ghost" @click="exportPdf()" title="Imprimir o guardar reporte PDF">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>Reporte PDF</span>
+          </button>
         </div>
       </div>
 
       <div class="panel">
         <div class="panel-head">
           <div class="seg" id="filterSeg">
-            <button :class="{ active: eventFilter === 'todos' }" @click="eventFilter = 'todos'">Todos</button>
-            <button :class="{ active: eventFilter === 'battery' }" @click="eventFilter = 'battery'">Modo batería</button>
-            <button :class="{ active: eventFilter === 'comm' }" @click="eventFilter = 'comm'">Desconexiones</button>
-            <button :class="{ active: eventFilter === 'info' }" @click="eventFilter = 'info'">Alertas</button>
+            <button :class="{ active: eventFilter === 'todos' }" @click="setEventFilter('todos')">Todos</button>
+            <button :class="{ active: eventFilter === 'battery' }" @click="setEventFilter('battery')">Modo batería</button>
+            <button :class="{ active: eventFilter === 'comm' }" @click="setEventFilter('comm')">Desconexiones</button>
+            <button :class="{ active: eventFilter === 'info' }" @click="setEventFilter('info')">Alertas</button>
           </div>
           <span class="sub" id="eventCount" x-text="filteredEvents.length + ' eventos'">— eventos</span>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap screen-only">
           <table class="events-table">
             <thead>
               <tr>
@@ -474,10 +467,10 @@
               </tr>
             </thead>
             <tbody id="eventsBody">
-              <template x-if="filteredEvents.length === 0">
+              <template x-if="paginatedEvents.length === 0">
                 <tr><td colspan="5" style="text-align:center; color:var(--text-faint); padding:26px;">Sin eventos para este filtro.</td></tr>
               </template>
-              <template x-for="(e, idx) in filteredEvents" :key="idx">
+              <template x-for="(e, idx) in paginatedEvents" :key="e.id || idx">
                 <tr>
                   <td><span class="tag" :class="e.tipo" x-text="e.label"></span></td>
                   <td><span class="date-txt mono" x-text="fmtDate(e.inicio)"></span></td>
@@ -490,6 +483,91 @@
               </template>
             </tbody>
           </table>
+        </div>
+
+        <!-- Formato exclusivo para exportación a PDF / Impresión oficial -->
+        <div class="print-report-wrapper print-only">
+          <div class="print-header">
+            <div class="print-title">
+              <h2>CENTINELA · REGISTRO AUDITABLE DE EVENTOS UPS</h2>
+              <p>Sistema Central de Gestión y Monitoreo de Energía</p>
+            </div>
+            <div class="print-meta-grid">
+              <div><strong>Equipo:</strong> <span x-text="selectedDevice?.name || 'UPS Central'"></span></div>
+              <div><strong>Ubicación:</strong> <span x-text="selectedDevice?.loc || 'Sede Principal'"></span></div>
+              <div><strong>Filtro aplicado:</strong> <span x-text="eventFilter === 'todos' ? 'Todos los eventos' : eventFilter"></span></div>
+              <div><strong>Total de registros:</strong> <span x-text="filteredEvents.length"></span></div>
+              <div><strong>Fecha de emisión:</strong> <span x-text="fmtDate(new Date())"></span></div>
+              <div><strong>Estado de enlace:</strong> <span x-text="(selectedDevice?.status || 'online').toUpperCase()"></span></div>
+            </div>
+          </div>
+          <table class="print-table">
+            <thead>
+              <tr>
+                <th style="width: 18%;">Tipo</th>
+                <th style="width: 22%;">Inicio</th>
+                <th style="width: 22%;">Fin</th>
+                <th style="width: 14%;">Duración</th>
+                <th style="width: 24%;">Detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="(e, idx) in filteredEvents" :key="'prt-' + (e.id || idx)">
+                <tr>
+                  <td><b x-text="e.label || e.tipo"></b></td>
+                  <td class="mono" x-text="fmtDate(e.inicio)"></td>
+                  <td class="mono" x-text="e.fin ? fmtDate(e.fin) : '—'"></td>
+                  <td class="mono" x-text="e.dur || '—'"></td>
+                  <td x-text="e.detalle || '—'"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="print-footer">
+            <span>Reporte oficial generado automáticamente por CENTINELA Monitor UPS.</span>
+          </div>
+        </div>
+
+        <!-- Paginación del Historial de Eventos -->
+        <div class="table-pagination no-print" x-show="filteredEvents.length > 0">
+          <div class="pagination-info">
+            <span class="pagination-summary mono" x-text="eventPaginationText"></span>
+            <div class="pagination-size">
+              <label for="eventPageSize">Mostrar:</label>
+              <select id="eventPageSize" :value="eventPageSize" @change="changeEventPageSize($event.target.value)">
+                <template x-for="sz in eventPageSizes" :key="sz">
+                  <option :value="sz" :selected="sz === eventPageSize" x-text="sz + ' por pág.'"></option>
+                </template>
+              </select>
+            </div>
+          </div>
+
+          <div class="pagination-actions" x-show="totalEventPages > 1">
+            <button type="button" class="btn-page nav-btn" :disabled="eventPage <= 1" @click="goToEventPage(1)" title="Primera página" aria-label="Primera página">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+            </button>
+            <button type="button" class="btn-page nav-btn" :disabled="eventPage <= 1" @click="prevEventPage()" title="Página anterior" aria-label="Página anterior">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+
+            <div class="page-numbers">
+              <template x-for="(p, pIdx) in eventPageNumbers" :key="pIdx">
+                <button type="button" 
+                        class="btn-page btn-page-num" 
+                        :class="{ 'active': eventPage === p, 'dots': p === '...' }" 
+                        :disabled="p === '...'"
+                        @click="goToEventPage(p)" 
+                        x-text="p"></button>
+              </template>
+            </div>
+
+            <button type="button" class="btn-page nav-btn" :disabled="eventPage >= totalEventPages" @click="nextEventPage()" title="Página siguiente" aria-label="Página siguiente">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <button type="button" class="btn-page nav-btn" :disabled="eventPage >= totalEventPages" @click="goToEventPage(totalEventPages)" title="Última página" aria-label="Última página">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -684,6 +762,126 @@
         </div>
       </div>
     </section>
+
+    <!-- ===================== RADIOENLACES (ANTENAS) ===================== -->
+    <section class="view" id="view-radioenlaces" x-show="currentView === 'Radioenlaces'" x-cloak>
+      <div class="page-head">
+        <div>
+          <h1>Radioenlaces</h1>
+          <p>Control de antenas, direccionamiento público y registro de observaciones</p>
+        </div>
+        <div class="page-head-actions" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-ghost admin-only" x-show="user && user.is_admin" @click="openBulkPasswordModal()" data-tip="Cambiar la contraseña guardada de todas las antenas">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px; vertical-align:-2px;"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+            <span>Clave masiva</span>
+          </button>
+          <button type="button" class="btn-ghost" :disabled="radioChecking" @click="verifyRadioenlaces()" data-tip="Comprobar conexión de todas las antenas">
+            <span x-text="radioChecking ? 'Verificando…' : 'Verificar estado'">Verificar estado</span>
+          </button>
+          <button type="button" class="btn-primary-action admin-only" x-show="user && user.is_admin" @click="openRadioModal()">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Registrar radioenlace</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="kpi-row kpi-row-3">
+        <div class="kpi-card">
+          <div class="kpi-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/></svg></div>
+          <div><div class="kpi-num mono" x-text="radioKpis.total">0</div><div class="kpi-label">Total radioenlaces</div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg></div>
+          <div><div class="kpi-num mono" x-text="radioKpis.online">0</div><div class="kpi-label">En línea</div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></div>
+          <div><div class="kpi-num mono" x-text="radioKpis.offline">0</div><div class="kpi-label">Desconectados</div></div>
+        </div>
+      </div>
+
+      <!-- TOOLBAR BUSCADOR Y FILTROS -->
+      <div class="fleet-toolbar">
+        <input placeholder="Buscar por zona, planta, área o IP pública..." x-model="radioSearch">
+        <div class="seg">
+          <button type="button" :class="{ active: radioFilter === 'all' }" @click="radioFilter = 'all'">Todos</button>
+          <button type="button" :class="{ active: radioFilter === 'Online' }" @click="radioFilter = 'Online'">En línea</button>
+          <button type="button" :class="{ active: radioFilter === 'Offline' }" @click="radioFilter = 'Offline'">Desconectados</button>
+        </div>
+      </div>
+
+      <!-- TABLA DE RADIOENLACES -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Antenas registradas</h3>
+            <span class="sub" x-text="filteredRadioenlaces.length + ' de ' + radioenlaces.length + ' radioenlaces'"></span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="table-wrap">
+            <table class="config-table">
+              <thead>
+                <tr>
+                  <th>Ítem</th>
+                  <th>Zona</th>
+                  <th>Planta/mina/horno</th>
+                  <th>Área</th>
+                  <th>Dirección (IP:Puerto)</th>
+                  <th>Estado</th>
+                  <th>Última observación</th>
+                  <th class="admin-only" x-show="user && user.is_admin">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr x-show="filteredRadioenlaces.length === 0">
+                  <td :colspan="(user && user.is_admin) ? 8 : 7" style="text-align:center; color:var(--text-faint); padding:26px;">No hay radioenlaces que coincidan con la búsqueda.</td>
+                </tr>
+                <template x-for="(r, idx) in filteredRadioenlaces" :key="r.id">
+                  <tr>
+                    <td class="mono" x-text="idx + 1"></td>
+                    <td><b x-text="r.zone"></b></td>
+                    <td x-text="r.plants"></td>
+                    <td x-text="r.area"></td>
+                    <td>
+                      <template x-if="r.url">
+                        <a :href="r.url" target="_blank" rel="noopener noreferrer" class="mono" style="color:var(--accent); text-decoration:none; font-weight:600;" x-text="r.url" data-tip="Abrir interfaz web de la antena"></a>
+                      </template>
+                      <template x-if="!r.url">
+                        <span class="mono" style="color:var(--text-faint);">Sin IP</span>
+                      </template>
+                    </td>
+                    <td>
+                      <span class="device-status-badge" :class="r.state === 'Online' ? 'online' : 'offline'" x-text="r.state === 'Online' ? 'En línea' : 'Desconectado'"></span>
+                    </td>
+                    <td style="max-width:220px; cursor:pointer;" @click="openObsModal(r)" :data-tip="r.last_observation || 'Sin observaciones'">
+                      <div style="display:flex; flex-direction:column; gap:2px; max-width:220px;">
+                        <span x-text="r.last_observation || 'Sin observaciones'" :style="(r.last_observation ? '' : 'color:var(--text-faint);') + 'display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;'"></span>
+                        <span class="mono" style="font-size:11px; color:var(--text-dim); white-space:nowrap;" x-show="r.observations_count > 0" x-text="r.observations_count + ' reg. · ' + r.last_observation_at"></span>
+                      </div>
+                    </td>
+                    <td class="admin-only" x-show="user && user.is_admin" style="white-space:nowrap;">
+                      <div style="display:inline-flex; gap:6px; flex-wrap:nowrap;">
+                        <button type="button" class="btn-table-action" @click="openObsModal(r)" data-tip="Ver y agregar observaciones" aria-label="Observaciones">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        </button>
+                        <button type="button" class="btn-table-action admin-only" x-show="user && user.is_admin" @click="openRadioModal(r)" data-tip="Editar radioenlace" aria-label="Editar">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        </button>
+                        <button type="button" class="btn-table-action btn-table-danger admin-only" x-show="user && user.is_admin" @click="deleteRadioenlace(r)" data-tip="Eliminar radioenlace" aria-label="Eliminar">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -739,9 +937,143 @@
   </div>
 </div>
 
+<!-- modal crear/editar radioenlace -->
+<div class="modal-backdrop" id="modalRadioBackdrop" x-show="modalRadioOpen" x-cloak @keydown.escape.window="closeRadioModal()">
+  <div class="modal" @click.outside="closeRadioModal()">
+    <div class="modal-head">
+      <h3 x-text="radioForm.id ? 'Editar Radioenlace' : 'Registrar Radioenlace'">Registrar Radioenlace</h3>
+      <button type="button" class="modal-close" @click="closeRadioModal()" aria-label="Cerrar modal">&times;</button>
+    </div>
+    <form @submit.prevent="saveRadioenlace()">
+      <div class="form-grid">
+        <div class="form-field">
+          <label>Zona planta</label>
+          <input type="text" x-model="radioForm.zone" required placeholder="Milpa 1">
+        </div>
+        <div class="form-field">
+          <label>Planta</label>
+          <input type="text" x-model="radioForm.plants" required placeholder="Sin planta">
+        </div>
+        <div class="form-field">
+          <label>Área del radioenlace</label>
+          <input type="text" x-model="radioForm.area" required placeholder="Torre Norte">
+        </div>
+        <div class="form-field">
+          <label>Protocolo</label>
+          <select x-model="radioForm.protocol">
+            <option value="http">HTTP</option>
+            <option value="https">HTTPS</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label>IP Pública</label>
+          <input type="text" x-model="radioForm.publicIP" placeholder="191.102.86.90">
+        </div>
+        <div class="form-field">
+          <label>Puerto</label>
+          <input type="number" x-model="radioForm.port" placeholder="8246">
+        </div>
+        <div class="form-field">
+          <label>Usuario antena</label>
+          <input type="text" x-model="radioForm.username" placeholder="ubnt">
+        </div>
+        <div class="form-field" x-data="{ showPass: false }">
+          <label>Contraseña antena</label>
+          <div style="position:relative; display:flex; align-items:center;">
+            <input :type="showPass ? 'text' : 'password'" x-model="radioForm.password" :placeholder="radioForm.id ? '(Opcional)' : '••••••••'" style="width:100%; padding-right:36px;">
+            <button type="button" @click="showPass = !showPass" :title="showPass ? 'Ocultar contraseña' : 'Ver contraseña'" :aria-label="showPass ? 'Ocultar contraseña' : 'Ver contraseña'" style="position:absolute; right:8px; background:none; border:none; padding:4px; cursor:pointer; color:var(--text-dim); display:inline-flex; align-items:center;">
+              <svg x-show="!showPass" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg x-show="showPass" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions" style="margin-top: 16px;">
+        <button type="button" class="btn-ghost" @click="closeRadioModal()">Cancelar</button>
+        <button type="submit" class="btn-solid" :disabled="radioSaving" x-text="radioSaving ? 'Guardando…' : 'Guardar'">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- modal observaciones de radioenlace -->
+<div class="modal-backdrop" id="modalObsBackdrop" x-show="modalObsOpen" x-cloak @keydown.escape.window="closeObsModal()">
+  <div class="modal" @click.outside="closeObsModal()">
+    <div class="modal-head">
+      <div>
+        <h3 x-text="obsTarget ? ('Observaciones · ' + obsTarget.zone + ' - ' + obsTarget.area) : 'Observaciones'">Observaciones</h3>
+      </div>
+      <button type="button" class="modal-close" @click="closeObsModal()" aria-label="Cerrar modal">&times;</button>
+    </div>
+
+    <form @submit.prevent="addObservation()" style="display:flex; gap:8px; margin-bottom:14px;">
+      <input type="text" x-model="newObservationText" maxlength="200" required placeholder="Escribir nueva observación (máx. 200 caracteres)..." style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text);">
+      <button type="submit" class="btn-solid" :disabled="obsSaving" x-text="obsSaving ? 'Guardando…' : 'Agregar'">Agregar</button>
+    </form>
+
+    <div style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
+      <template x-if="obsList.length === 0">
+        <p style="text-align:center; color:var(--text-faint); padding:18px 0;">No hay observaciones registradas para este radioenlace.</p>
+      </template>
+      <template x-for="o in obsList" :key="o.id">
+        <div style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2);">
+          <div class="mono" style="font-size:11px; color:var(--text-dim); margin-bottom:4px;" x-text="o.created_at"></div>
+          <div style="font-size:13px; overflow-wrap:anywhere; word-break:break-word;" x-text="o.observation"></div>
+        </div>
+      </template>
+    </div>
+
+    <div class="form-actions" style="margin-top: 14px;">
+      <button type="button" class="btn-ghost" @click="closeObsModal()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- modal cambio de contraseña masiva de radioenlaces -->
+<div class="modal-backdrop" id="modalBulkPassBackdrop" x-show="modalBulkPassOpen" x-cloak @keydown.escape.window="closeBulkPasswordModal()">
+  <div class="modal" @click.outside="closeBulkPasswordModal()">
+    <div class="modal-head">
+      <h3>Cambiar contraseña a todas las antenas</h3>
+      <button type="button" class="modal-close" @click="closeBulkPasswordModal()" aria-label="Cerrar modal">&times;</button>
+    </div>
+    <p style="font-size:13px; color:var(--text-dim); margin-bottom:14px;">
+      Se actualizará la contraseña guardada en el sistema para los <b x-text="radioenlaces.length">0</b> radioenlaces registrados.
+    </p>
+    <form @submit.prevent="saveBulkPassword()">
+      <div class="form-grid">
+        <div class="form-field" style="grid-column: 1 / -1;" x-data="{ showPass: false }">
+          <label>Nueva contraseña</label>
+          <div style="position:relative; display:flex; align-items:center;">
+            <input :type="showPass ? 'text' : 'password'" x-model="bulkPassForm.password" required placeholder="Ingresa la nueva contraseña..." style="width:100%; padding-right:36px;">
+            <button type="button" @click="showPass = !showPass" :title="showPass ? 'Ocultar contraseña' : 'Ver contraseña'" style="position:absolute; right:8px; background:none; border:none; padding:4px; cursor:pointer; color:var(--text-dim); display:inline-flex; align-items:center;">
+              <svg x-show="!showPass" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg x-show="showPass" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-field" style="grid-column: 1 / -1;" x-data="{ showPass: false }">
+          <label>Confirmar nueva contraseña</label>
+          <div style="position:relative; display:flex; align-items:center;">
+            <input :type="showPass ? 'text' : 'password'" x-model="bulkPassForm.password_confirm" required placeholder="Repite la nueva contraseña..." style="width:100%; padding-right:36px;">
+            <button type="button" @click="showPass = !showPass" :title="showPass ? 'Ocultar contraseña' : 'Ver contraseña'" style="position:absolute; right:8px; background:none; border:none; padding:4px; cursor:pointer; color:var(--text-dim); display:inline-flex; align-items:center;">
+              <svg x-show="!showPass" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg x-show="showPass" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions" style="margin-top: 16px;">
+        <button type="button" class="btn-ghost" @click="closeBulkPasswordModal()">Cancelar</button>
+        <button type="submit" class="btn-solid" :disabled="bulkPassSaving" x-text="bulkPassSaving ? 'Actualizando…' : 'Actualizar todas'">Actualizar todas</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script src="{% static 'js/chart.min.js' %}"></script>
-<script src="{% static 'js/graficas.js' %}?v=3"></script>
-<script src="{% static 'js/scripts.js' %}?v=3.6"></script>
+<script src="{% static 'js/graficas.js' %}?v=3.1"></script>
+<script src="{% static 'js/radioenlaces.js' %}?v=1.5"></script>
+<script src="{% static 'js/scripts.js' %}?v=4.1"></script>
 <script defer src="{% static 'js/alpine.min.js' %}"></script>
 </body>
 </html>

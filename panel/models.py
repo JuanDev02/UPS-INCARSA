@@ -1,3 +1,4 @@
+from django.db.models import FloatField
 from django.db import models
 from django.utils import timezone
 # Create yo
@@ -301,3 +302,104 @@ class AlertConfig(models.Model):
 
     def __str__(self):
         return f"Alertas {'Globales' if not self.device else f'para {self.device.name}'}"
+
+
+class Radioenlaces(models.Model):
+
+    STATE=[
+        ('Online', 'En línea'),
+        ('Offline', 'Desconectado'),
+    ]
+
+    PROTOCOL = [
+        ('http', 'HTTP'),
+        ('https', 'HTTPS'),
+    ]
+
+    zone = models.CharField(
+        max_length = 100,
+        default= "Milpa 1",
+        verbose_name= "Zona planta"
+    )
+
+    plants = models.CharField(
+        max_length = 100,
+        default = "Sin planta",
+        verbose_name = "Plantas"
+    )
+    area = models.CharField(
+        max_length = 100,
+        default= "Sin area",
+        verbose_name= "Área del radioenlace"
+    )
+
+    publicIP = models.GenericIPAddressField(
+        null = True,
+        blank = True,
+        verbose_name= "IP del radioenlace"
+    )
+
+    port = models.IntegerField(
+        default = 0,
+        verbose_name = "Puerto"
+    )
+
+    state = models.CharField(
+        max_length = 20,
+        choices = STATE,
+        default= "Offline",
+        verbose_name = "Estado"
+    )
+
+    protocol = models.CharField(
+        max_length = 10,
+        choices = PROTOCOL,
+        default = 'http',
+        verbose_name = "Protocolo"
+    )
+
+    username = models.CharField(
+        max_length = 100,
+        default = "ubnt",
+        verbose_name = "Usuario"
+    )
+
+    password = models.CharField(
+        max_length = 255,
+        blank = True,
+        verbose_name = "Contraseña"
+    )
+    class Meta:
+        verbose_name = "Radioenlaces"
+        verbose_name_plural = "Configuraciones de radioenlaces"
+
+    def __str__(self):
+        return f"{self.zone} - {self.area}"
+
+        
+class observations(models.Model):
+
+    radioenlace = models.ForeignKey(
+        Radioenlaces, 
+        on_delete = models.CASCADE,
+        related_name= 'observaciones',
+        verbose_name = "radioenlace"
+    )
+    observation = models.CharField(
+        max_length = 200,
+        default="Sin observación",
+        verbose_name = "Observación de radioenlace"
+    )
+
+
+    created_at = models.DateTimeField(
+        auto_now_add= True,
+        verbose_name = "Fecha de creación"
+    )
+
+    class Meta:
+        verbose_name = "Observación"
+        verbose_name_plural = "Observaciones"
+
+    def __str__(self):
+        return f"{self.radioenlace} - {self.created_at:%Y-%m-%d %H:%M}"

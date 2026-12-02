@@ -1,5 +1,6 @@
+from django import forms
 from django.contrib import admin
-from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig
+from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig, Radioenlaces, observations
 
 @admin.register(UPSDevice)
 class UPSDeviceAdmin(admin.ModelAdmin):
@@ -25,4 +26,30 @@ class PowerEventAdmin(admin.ModelAdmin):
 class AlertConfigAdmin(admin.ModelAdmin):
     list_display = ('__str__', 'notify_on_battery', 'notify_on_restore', 'notify_on_offline')
 
+class ObservationsInline(admin.TabularInline):
+
+    model = observations
+    extra = 1
+
+class RadioenlacesForm(forms.ModelForm):
+
+    class Meta:
+        model = Radioenlaces
+        fields = '__all__'
+        widgets = {
+            'password': forms.PasswordInput(render_value=True), #render_value mantiene el valor de la contraseña sin tener que reescribirla con cada edicion 
+        }
+
+@admin.register(Radioenlaces)
+class RadioenlacesAdmin(admin.ModelAdmin):
+    list_display = ('zone', 'plants', 'area', 'publicIP', 'port', 'state', 'username', 'protocol')
+    list_filter = ['state', 'zone', 'area', 'protocol']
+    search_fields = ['zone', 'area', 'publicIP']
+    inlines = [ObservationsInline]
+
+@admin.register(observations)
+class ObservationsAdmin(admin.ModelAdmin):
+    list_display = ['radioenlace', 'observation', 'created_at']
+    list_filter = ['radioenlace']
+    search_fields = ['observation']
 # Register your models here.

@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from django.shortcuts import render
 from django.http import JsonResponse
@@ -7,7 +8,8 @@ from django.contrib.auth.models import User
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_exempt
 from django.utils import timezone
 from django.db.models import Q
-from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig
+from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig, Radioenlaces, observations
+from .radio_utils import check_radioenlace_status
 
 
 @ensure_csrf_cookie
@@ -594,12 +596,29 @@ def api_Eventos(request, device_id=None):
         events_qs = events_qs.filter(Q(event_type__in=['grid_restored', 'overload']) | Q(severity='info'))
 
     try:
-        limit = int(request.GET.get('limit', 50))
+        limit = int(request.GET.get('limit', request.GET.get('page_size', 50)))
+        if limit <= 0:
+            limit = 50
     except ValueError:
         limit = 50
 
+    try:
+        page = int(request.GET.get('page', 1))
+        if page <= 0:
+            page = 1
+    except ValueError:
+        page = 1
+
     total_count = events_qs.count()
-    events_list = events_qs.order_by('-started_at')[:limit]
+    has_page_param = 'page' in request.GET
+
+    if has_page_param:
+        total_pages = max(1, (total_count + limit - 1) // limit) if total_count > 0 else 1
+        offset = (page - 1) * limit
+        events_list = events_qs.order_by('-started_at')[offset : offset + limit]
+    else:
+        total_pages = max(1, (total_count + limit - 1) // limit) if total_count > 0 else 1
+        events_list = events_qs.order_by('-started_at')[:limit]
 
     data = []
     for e in events_list:
@@ -623,6 +642,11 @@ def api_Eventos(request, device_id=None):
         'ok': True,
         'count': len(data),
         'total': total_count,
+        'page': page if has_page_param else 1,
+        'page_size': limit,
+        'total_pages': total_pages,
+        'has_next': (page < total_pages) if has_page_param else False,
+        'has_prev': (page > 1) if has_page_param else False,
         'filter': filter_type,
         'events': data
     })
@@ -1047,6 +1071,285 @@ def api_usuarios(request):
             return JsonResponse({'ok': False, 'error': f'Error al actualizar usuario: {str(e)}'}, status=400)
 
     return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+
+def format_local_datetime(dt):
+    """Formatea una fecha/hora en la zona horaria local (ej. 01/12/2026 · 03:04 PM)."""
+    if not dt:
+        return ''
+    local_dt = timezone.localtime(dt) if timezone.is_aware(dt) else dt
+    return local_dt.strftime('%d/%m/%Y · %I:%M %p')
+
+
+def serialize_radioenlace(radio):
+    """Serializa un objeto Radioenlaces para la API sin exponer su contraseña."""
+    last_obs = radio.observaciones.order_by('-created_at').first()
+    ip_str = radio.publicIP or ''
+    if ip_str and radio.port:
+        url = f"{radio.protocol}://{ip_str}:{radio.port}"
+    elif ip_str:
+        url = f"{radio.protocol}://{ip_str}"
+    else:
+        url = ''
+
+    return {
+        'id': radio.id,
+        'zone': radio.zone,
+        'plants': radio.plants,
+        'area': radio.area,
+        'publicIP': ip_str,
+        'port': radio.port,
+        'state': radio.state,
+        'protocol': radio.protocol,
+        'username': radio.username,
+        'has_password': bool(radio.password),
+        'url': url,
+        'observations_count': radio.observaciones.count(),
+        'last_observation': last_obs.observation if last_obs else '',
+        'last_observation_at': format_local_datetime(last_obs.created_at) if last_obs else '',
+    }
+
+
+def _parse_request_body(request):
+    """Extrae el cuerpo JSON o POST de una petición Django."""
+    if request.content_type == 'application/json':
+        return json.loads(request.body or '{}')
+    return request.POST
+
+
+@csrf_exempt
+def api_Radioenlaces(request, radio_id=None):
+    """
+    [API REST] Gestión de radioenlaces (antenas).
+    - GET /api/radioenlaces/ : Lista todos los radioenlaces.
+    - POST /api/radioenlaces/ : Crea un nuevo radioenlace (Admin).
+    - PUT / PATCH /api/radioenlaces/<id>/ : Actualiza un radioenlace (Admin).
+    - DELETE /api/radioenlaces/<id>/ : Elimina un radioenlace (Admin).
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'Autenticación requerida.'}, status=401)
+
+    if request.method == 'GET':
+        if radio_id is not None:
+            radio = Radioenlaces.objects.prefetch_related('observaciones').filter(id=radio_id).first()
+            if not radio:
+                return JsonResponse({'ok': False, 'error': 'Radioenlace no encontrado.'}, status=404)
+            return JsonResponse({'ok': True, 'radioenlace': serialize_radioenlace(radio)})
+
+        radios = Radioenlaces.objects.prefetch_related('observaciones').all().order_by('zone', 'area', 'id')
+        return JsonResponse({
+            'ok': True,
+            'radioenlaces': [serialize_radioenlace(r) for r in radios],
+        })
+
+    if not (request.user.is_superuser or request.user.is_staff):
+        return JsonResponse({'ok': False, 'error': 'Se requieren privilegios de Administrador.'}, status=403)
+
+    if request.method == 'POST':
+        try:
+            body = _parse_request_body(request)
+            zone = str(body.get('zone', 'Milpa 1')).strip() or 'Milpa 1'
+            plants = str(body.get('plants', 'Sin planta')).strip() or 'Sin planta'
+            area = str(body.get('area', 'Sin area')).strip() or 'Sin area'
+            public_ip = str(body.get('publicIP', '') or '').strip() or None
+            port = int(body.get('port') or 0)
+            protocol = str(body.get('protocol', 'http')).strip().lower()
+            if protocol not in ('http', 'https'):
+                protocol = 'http'
+            username = str(body.get('username', 'ubnt')).strip() or 'ubnt'
+            password = str(body.get('password', '') or '')
+
+            radio = Radioenlaces(
+                zone=zone,
+                plants=plants,
+                area=area,
+                publicIP=public_ip,
+                port=port,
+                state='Offline',
+                protocol=protocol,
+                username=username,
+                password=password,
+            )
+            radio.state = check_radioenlace_status(radio)
+            radio.save()
+            return JsonResponse({
+                'ok': True,
+                'message': f"Radioenlace '{radio.zone} - {radio.area}' registrado.",
+                'radioenlace': serialize_radioenlace(radio),
+            }, status=201)
+        except Exception as e:
+            return JsonResponse({'ok': False, 'error': f'Error creando radioenlace: {str(e)}'}, status=400)
+
+    if radio_id is None:
+        return JsonResponse({'ok': False, 'error': 'Se requiere el ID del radioenlace.'}, status=400)
+
+    radio = Radioenlaces.objects.filter(id=radio_id).first()
+    if not radio:
+        return JsonResponse({'ok': False, 'error': 'Radioenlace no encontrado.'}, status=404)
+
+    if request.method in ('PUT', 'PATCH'):
+        try:
+            body = _parse_request_body(request)
+            if 'zone' in body:
+                radio.zone = str(body['zone']).strip() or radio.zone
+            if 'plants' in body:
+                radio.plants = str(body['plants']).strip() or radio.plants
+            if 'area' in body:
+                radio.area = str(body['area']).strip() or radio.area
+            if 'publicIP' in body:
+                radio.publicIP = str(body['publicIP'] or '').strip() or None
+            if 'port' in body:
+                radio.port = int(body['port'] or 0)
+            if 'protocol' in body and str(body['protocol']).lower() in ('http', 'https'):
+                radio.protocol = str(body['protocol']).lower()
+            if 'username' in body:
+                radio.username = str(body['username']).strip() or 'ubnt'
+            # Solo actualiza contraseña si se envió un valor no vacío
+            if body.get('password'):
+                radio.password = str(body['password'])
+
+            radio.state = check_radioenlace_status(radio)
+            radio.save()
+            return JsonResponse({
+                'ok': True,
+                'message': f"Radioenlace '{radio.zone} - {radio.area}' actualizado.",
+                'radioenlace': serialize_radioenlace(radio),
+            })
+        except Exception as e:
+            return JsonResponse({'ok': False, 'error': f'Error actualizando radioenlace: {str(e)}'}, status=400)
+
+    if request.method == 'DELETE':
+        label = f"{radio.zone} - {radio.area}"
+        radio.delete()
+        return JsonResponse({'ok': True, 'message': f"Radioenlace '{label}' eliminado."})
+
+    return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+
+@csrf_exempt
+def api_RadioenlaceObservaciones(request, radio_id):
+    """
+    [API REST] Historial de observaciones de un radioenlace específico.
+    - GET /api/radioenlaces/<id>/observaciones/ : Lista observaciones.
+    - POST /api/radioenlaces/<id>/observaciones/ : Agrega una nueva observación.
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'Autenticación requerida.'}, status=401)
+
+    radio = Radioenlaces.objects.filter(id=radio_id).first()
+    if not radio:
+        return JsonResponse({'ok': False, 'error': 'Radioenlace no encontrado.'}, status=404)
+
+    if request.method == 'GET':
+        obs_list = radio.observaciones.all().order_by('-created_at')
+        return JsonResponse({
+            'ok': True,
+            'radioenlace': serialize_radioenlace(radio),
+            'observaciones': [
+                {
+                    'id': o.id,
+                    'observation': o.observation,
+                    'created_at': format_local_datetime(o.created_at),
+                }
+                for o in obs_list
+            ],
+        })
+
+    if request.method == 'POST':
+        try:
+            body = _parse_request_body(request)
+            text = str(body.get('observation', '') or '').strip()
+            if not text:
+                return JsonResponse({'ok': False, 'error': 'La observación no puede estar vacía.'}, status=400)
+
+            obs = observations.objects.create(radioenlace=radio, observation=text[:200])
+            return JsonResponse({
+                'ok': True,
+                'message': 'Observación registrada.',
+                'observacion': {
+                    'id': obs.id,
+                    'observation': obs.observation,
+                    'created_at': format_local_datetime(obs.created_at),
+                },
+            }, status=201)
+        except Exception as e:
+            return JsonResponse({'ok': False, 'error': f'Error guardando observación: {str(e)}'}, status=400)
+
+    return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+
+@csrf_exempt
+def api_RadioenlacesVerificar(request, radio_id=None):
+    """
+    [API REST] Verifica en tiempo real el estado (Online/Offline) de los radioenlaces
+    consultando su IP pública y puerto, y actualiza la base de datos.
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'Autenticación requerida.'}, status=401)
+
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+    if radio_id is not None:
+        radios = list(Radioenlaces.objects.prefetch_related('observaciones').filter(id=radio_id))
+        if not radios:
+            return JsonResponse({'ok': False, 'error': 'Radioenlace no encontrado.'}, status=404)
+    else:
+        radios = list(Radioenlaces.objects.prefetch_related('observaciones').all().order_by('zone', 'area', 'id'))
+
+    def _probe(r):
+        new_state = check_radioenlace_status(r)
+        if r.state != new_state:
+            r.state = new_state
+            r.save(update_fields=['state'])
+        return serialize_radioenlace(r)
+
+    if radios:
+        with ThreadPoolExecutor(max_workers=min(10, len(radios))) as pool:
+            results = list(pool.map(_probe, radios))
+    else:
+        results = []
+
+    return JsonResponse({
+        'ok': True,
+        'radioenlaces': results,
+        'checked': len(results),
+    })
+
+
+@csrf_exempt
+def api_RadioenlacesBulkPassword(request):
+    """
+    [API REST] Actualiza la contraseña guardada de todos los radioenlaces al mismo tiempo (Admin).
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'Autenticación requerida.'}, status=401)
+
+    if not (request.user.is_superuser or request.user.is_staff):
+        return JsonResponse({'ok': False, 'error': 'Se requieren privilegios de Administrador.'}, status=403)
+
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+    try:
+        body = _parse_request_body(request)
+        password = str(body.get('password', '') or '')
+        password_confirm = str(body.get('password_confirm', '') or '')
+
+        if not password:
+            return JsonResponse({'ok': False, 'error': 'Ingresa la nueva contraseña.'}, status=400)
+        if password != password_confirm:
+            return JsonResponse({'ok': False, 'error': 'Las contraseñas no coinciden.'}, status=400)
+
+        updated = Radioenlaces.objects.all().update(password=password)
+        return JsonResponse({
+            'ok': True,
+            'updated': updated,
+            'message': f'Contraseña actualizada en {updated} radioenlaces.',
+        })
+    except Exception as e:
+        return JsonResponse({'ok': False, 'error': f'Error actualizando contraseñas: {str(e)}'}, status=400)
+
 
 
 
