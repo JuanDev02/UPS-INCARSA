@@ -393,6 +393,7 @@ nav.topbar{
   #view-radioenlaces .page-head-actions{ width:100%; display:flex !important; flex-wrap:wrap; gap:8px; }
   #view-radioenlaces .page-head-actions .btn-ghost{ flex:1 1 calc(50% - 4px); justify-content:center; text-align:center; }
   #view-radioenlaces .page-head-actions .btn-primary-action{ flex:1 1 100%; justify-content:center; }
+  #view-radioenlaces .fleet-toolbar .toolbar-select{ flex:1 1 calc(50% - 5px); min-width:0; }
   #view-radioenlaces .fleet-toolbar .seg{ width:100%; display:flex; }
   #view-radioenlaces .fleet-toolbar .seg button{ flex:1; text-align:center; }
 }
@@ -1081,4 +1082,19 @@ input:checked + .slider::before{ transform:translateX(17px); background:#fff; }
 .centinela-tooltip.show{
   opacity: 1;
   transform: translateY(0);
+}
+
+.fleet-toolbar .toolbar-select{
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .18s;
+}
+.fleet-toolbar .toolbar-select:focus{
+  border-color: var(--red);
+  outline: none;
 }

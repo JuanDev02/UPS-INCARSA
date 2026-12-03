@@ -351,6 +351,12 @@ class Radioenlaces(models.Model):
         verbose_name = "Estado"
     )
 
+    state_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Último cambio de estado"
+    )
+
     protocol = models.CharField(
         max_length = 10,
         choices = PROTOCOL,
@@ -372,6 +378,17 @@ class Radioenlaces(models.Model):
     class Meta:
         verbose_name = "Radioenlaces"
         verbose_name_plural = "Configuraciones de radioenlaces"
+
+    def save(self, *args, **kwargs):
+        from panel.radio_utils import encrypt_password
+        if self.password:
+            self.password = encrypt_password(self.password)
+        super().save(*args, **kwargs)
+
+    def get_plain_password(self):
+        """Retorna la contraseña descifrada para autenticarse con la antena."""
+        from panel.radio_utils import decrypt_password
+        return decrypt_password(self.password)
 
     def __str__(self):
         return f"{self.zone} - {self.area}"
@@ -403,3 +420,50 @@ class observations(models.Model):
 
     def __str__(self):
         return f"{self.radioenlace} - {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class RadioEvent(models.Model):
+    """Historial de caídas y reconexiones de los radioenlaces."""
+    EVENT_TYPES = [
+        ('offline', 'Desconectado'),
+        ('online', 'En línea'),
+    ]
+
+    radioenlace = models.ForeignKey(
+        Radioenlaces,
+        on_delete=models.CASCADE,
+        related_name='events',
+        verbose_name="Radioenlace"
+    )
+    event_type = models.CharField(
+        max_length=20,
+        choices=EVENT_TYPES,
+        default='offline',
+        verbose_name="Tipo de evento"
+    )
+    started_at = models.DateTimeField(
+        default=timezone.now,
+        verbose_name="Inicio"
+    )
+    ended_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Fin"
+    )
+    duration_seconds = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name="Duración (segundos)"
+    )
+    detail = models.TextField(
+        blank=True,
+        verbose_name="Detalle"
+    )
+
+    class Meta:
+        ordering = ['-started_at']
+        verbose_name = "Evento de Radioenlace"
+        verbose_name_plural = "Eventos de Radioenlaces"
+
+    def __str__(self):
+        return f"{self.radioenlace} - {self.get_event_type_display()} ({self.started_at:%Y-%m-%d %H:%M})"

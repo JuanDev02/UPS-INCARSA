@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" href="{% static 'icono.png' %}">
 <link rel="apple-touch-icon" href="{% static 'icono.png' %}">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/styles.css' %}?v=3.6">
+<link rel="stylesheet" href="{% static 'css/styles.css' %}?v=3.7">
 </head>
 <body x-data="centinelaApp" :data-theme="theme">
 <div id="bgfx"><span></span><span></span><span></span></div>
@@ -775,6 +775,9 @@
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px; vertical-align:-2px;"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
             <span>Clave masiva</span>
           </button>
+          <button type="button" class="btn-ghost" @click="openRadioEventsModal()" data-tip="Ver historial de caídas de los radioenlaces">
+            <span>Historial</span>
+          </button>
           <button type="button" class="btn-ghost" :disabled="radioChecking" @click="verifyRadioenlaces()" data-tip="Comprobar conexión de todas las antenas">
             <span x-text="radioChecking ? 'Verificando…' : 'Verificar estado'">Verificar estado</span>
           </button>
@@ -804,6 +807,18 @@
       <!-- TOOLBAR BUSCADOR Y FILTROS -->
       <div class="fleet-toolbar">
         <input placeholder="Buscar por zona, planta, área o IP pública..." x-model="radioSearch">
+        <select class="toolbar-select" x-model="radioZoneFilter" @change="radioPlantFilter = 'all'" aria-label="Filtrar por zona">
+          <option value="all">Todas las zonas</option>
+          <template x-for="z in radioZones" :key="z">
+            <option :value="z" x-text="z"></option>
+          </template>
+        </select>
+        <select class="toolbar-select" x-model="radioPlantFilter" aria-label="Filtrar por planta">
+          <option value="all">Todas las plantas</option>
+          <template x-for="p in radioPlants" :key="p">
+            <option :value="p" x-text="p"></option>
+          </template>
+        </select>
         <div class="seg">
           <button type="button" :class="{ active: radioFilter === 'all' }" @click="radioFilter = 'all'">Todos</button>
           <button type="button" :class="{ active: radioFilter === 'Online' }" @click="radioFilter = 'Online'">En línea</button>
@@ -853,7 +868,10 @@
                       </template>
                     </td>
                     <td>
-                      <span class="device-status-badge" :class="r.state === 'Online' ? 'online' : 'offline'" x-text="r.state === 'Online' ? 'En línea' : 'Desconectado'"></span>
+                      <div style="display:flex; flex-direction:column; gap:3px; align-items:flex-start;">
+                        <span class="device-status-badge" :class="r.state === 'Online' ? 'online' : 'offline'" x-text="r.state === 'Online' ? 'En línea' : 'Desconectado'"></span>
+                        <span class="mono" style="font-size:11px; color:var(--text-dim); white-space:nowrap;" x-show="r.state_changed_at" x-text="getRadioDuration(r)"></span>
+                      </div>
                     </td>
                     <td style="max-width:220px; cursor:pointer;" @click="openObsModal(r)" :data-tip="r.last_observation || 'Sin observaciones'">
                       <div style="display:flex; flex-direction:column; gap:2px; max-width:220px;">
@@ -863,6 +881,9 @@
                     </td>
                     <td class="admin-only" x-show="user && user.is_admin" style="white-space:nowrap;">
                       <div style="display:inline-flex; gap:6px; flex-wrap:nowrap;">
+                        <button type="button" class="btn-table-action" @click="openAirosModal(r)" data-tip="Ver métricas en vivo (airOS)" aria-label="Métricas airOS">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                        </button>
                         <button type="button" class="btn-table-action" @click="openObsModal(r)" data-tip="Ver y agregar observaciones" aria-label="Observaciones">
                           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                         </button>
@@ -1070,9 +1091,177 @@
   </div>
 </div>
 
+<!-- modal historial de caídas de radioenlaces -->
+<div class="modal-backdrop" id="modalRadioEventsBackdrop" x-show="modalRadioEventsOpen" x-cloak @keydown.escape.window="closeRadioEventsModal()">
+  <div class="modal" style="max-width:760px; width:95vw;" @click.outside="closeRadioEventsModal()">
+    <div class="modal-head">
+      <h3>Historial de caídas · Radioenlaces</h3>
+      <button type="button" class="modal-close" @click="closeRadioEventsModal()" aria-label="Cerrar modal">&times;</button>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+      <div class="seg">
+        <button type="button" :class="{ active: radioEventsFilter === 'all' }" @click="radioEventsFilter = 'all'; fetchRadioEvents()">Todas</button>
+        <button type="button" :class="{ active: radioEventsFilter === 'open' }" @click="radioEventsFilter = 'open'; fetchRadioEvents()">En curso</button>
+        <button type="button" :class="{ active: radioEventsFilter === 'closed' }" @click="radioEventsFilter = 'closed'; fetchRadioEvents()">Resueltas</button>
+      </div>
+      <button type="button" class="btn-ghost" @click="exportRadioEventsCsv()" :disabled="radioEventsList.length === 0">Exportar CSV</button>
+    </div>
+
+    <div class="table-wrap" style="max-height:360px; overflow-y:auto;">
+      <table class="config-table">
+        <thead>
+          <tr>
+            <th>Radioenlace</th>
+            <th>Inicio</th>
+            <th>Fin</th>
+            <th>Duración</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr x-show="radioEventsLoading">
+            <td colspan="4" style="text-align:center; color:var(--text-faint); padding:22px;">Cargando historial…</td>
+          </tr>
+          <tr x-show="!radioEventsLoading && radioEventsList.length === 0">
+            <td colspan="4" style="text-align:center; color:var(--text-faint); padding:22px;">No hay caídas registradas en el historial.</td>
+          </tr>
+          <template x-for="ev in radioEventsList" :key="ev.id">
+            <tr>
+              <td>
+                <div style="display:flex; flex-direction:column; gap:2px;">
+                  <b x-text="ev.zone + ' · ' + ev.area"></b>
+                  <span class="mono" style="font-size:11px; color:var(--text-dim);" x-text="ev.plants + ' · ' + ev.endpoint"></span>
+                </div>
+              </td>
+              <td class="mono" style="font-size:12px;" x-text="ev.started_at"></td>
+              <td class="mono" style="font-size:12px;">
+                <span :class="ev.is_open ? 'device-status-badge offline' : ''" x-text="ev.ended_at"></span>
+              </td>
+              <td class="mono" style="font-size:12px; font-weight:600;" x-text="ev.duration_text"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="form-actions" style="margin-top: 14px;">
+      <button type="button" class="btn-ghost" @click="closeRadioEventsModal()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- modal métricas en vivo airOS -->
+<div class="modal-backdrop" id="modalAirosBackdrop" x-show="modalAirosOpen" x-cloak @keydown.escape.window="closeAirosModal()">
+  <div class="modal" style="max-width:860px; width:96vw;" @click.outside="closeAirosModal()">
+    <div class="modal-head">
+      <div>
+        <h3 x-text="airosTarget ? ('Métricas airOS · ' + airosTarget.zone + ' - ' + airosTarget.area) : 'Métricas airOS'">Métricas airOS</h3>
+        <span class="mono" style="font-size:11.5px; color:var(--text-dim);" x-show="airosTarget && airosTarget.url" x-text="airosTarget ? airosTarget.url : ''"></span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--green); font-weight:600;">
+          <span class="dot pulse" style="width:6px; height:6px;"></span> En vivo
+        </span>
+        <button type="button" class="btn-ghost" style="padding:6px 12px; font-size:12px;" :disabled="airosLoading" @click="refreshAirosStatus(false)">
+          <span x-text="airosLoading ? 'Consultando…' : 'Actualizar'">Actualizar</span>
+        </button>
+        <button type="button" class="modal-close" @click="closeAirosModal()" aria-label="Cerrar modal">&times;</button>
+      </div>
+    </div>
+
+    <div x-show="airosLoading" style="text-align:center; padding:28px; color:var(--text-dim);">
+      Conectando con la antena…
+    </div>
+
+    <div x-show="!airosLoading && airosError" style="padding:14px; border-radius:8px; background:var(--red-soft); color:var(--red-text); border:1px solid var(--red); font-size:13px;" x-text="airosError"></div>
+
+    <template x-if="!airosLoading && !airosError && airosData && airosData.summary">
+      <div>
+        <div class="kpi-row" style="grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px;">
+          <div class="kpi-card" style="padding:12px;">
+            <div>
+              <div class="kpi-label">Equipo / Firmware</div>
+              <div style="font-weight:700; font-size:13px; margin-top:2px;" x-text="airosData.summary.hostname"></div>
+              <div class="mono" style="font-size:11px; color:var(--text-dim);" x-text="airosData.summary.model + ' · ' + airosData.summary.firmware"></div>
+            </div>
+          </div>
+          <div class="kpi-card" style="padding:12px;">
+            <div>
+              <div class="kpi-label">SSID / Frecuencia</div>
+              <div style="font-weight:700; font-size:13px; margin-top:2px;" x-text="airosData.summary.ssid"></div>
+              <div class="mono" style="font-size:11px; color:var(--text-dim);" x-text="airosData.summary.frequency + ' · ' + airosData.summary.chanbw"></div>
+            </div>
+          </div>
+          <div class="kpi-card" style="padding:12px;">
+            <div>
+              <div class="kpi-label">Distancia / TX Power</div>
+              <div class="mono" style="font-weight:700; font-size:13px; margin-top:2px;" x-text="airosData.summary.distance"></div>
+              <div class="mono" style="font-size:11px; color:var(--text-dim);" x-text="'TX ' + airosData.summary.txpower + ' · Ruido ' + airosData.summary.noise"></div>
+            </div>
+          </div>
+          <div class="kpi-card" style="padding:12px;">
+            <div>
+              <div class="kpi-label">Uptime / Estaciones</div>
+              <div class="mono" style="font-weight:700; font-size:13px; margin-top:2px;" x-text="airosData.summary.uptime"></div>
+              <div class="mono" style="font-size:11px; color:var(--text-dim);" x-text="airosData.summary.stations_count + ' conectadas'"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="max-height:300px; overflow-y:auto;">
+          <table class="config-table">
+            <thead>
+              <tr>
+                <th>Estación</th>
+                <th>IP / MAC</th>
+                <th>Señal (Local / Remota)</th>
+                <th>Capacidad (DL / UL)</th>
+                <th>Conexión</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr x-show="!airosData.stations || airosData.stations.length === 0">
+                <td colspan="5" style="text-align:center; color:var(--text-faint); padding:18px;">Sin estaciones remotas reportadas.</td>
+              </tr>
+              <template x-for="st in (airosData.stations || [])" :key="st.mac + st.lastip">
+                <tr>
+                  <td>
+                    <div style="display:flex; flex-direction:column; gap:2px;">
+                      <b x-text="st.name"></b>
+                      <span class="mono" style="font-size:11px; color:var(--text-dim);" x-text="st.model"></span>
+                    </div>
+                  </td>
+                  <td>
+                    <div style="display:flex; flex-direction:column; gap:2px;">
+                      <span class="mono" style="font-size:12px;" x-text="st.lastip"></span>
+                      <span class="mono" style="font-size:11px; color:var(--text-dim);" x-text="st.mac"></span>
+                    </div>
+                  </td>
+                  <td>
+                    <div style="display:inline-flex; gap:6px; align-items:center;">
+                      <span class="device-status-badge" :class="signalBadgeClass(st.signal)" x-text="st.signal !== null && st.signal !== undefined ? (st.signal + ' dBm') : '—'"></span>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-dim);" x-text="st.remote_signal !== null && st.remote_signal !== undefined ? ('/ ' + st.remote_signal + ' dBm') : ''"></span>
+                    </div>
+                  </td>
+                  <td class="mono" style="font-size:12px;" x-text="st.dl_capacity + ' / ' + st.ul_capacity"></td>
+                  <td class="mono" style="font-size:12px;" x-text="st.uptime"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+
+    <div class="form-actions" style="margin-top: 14px;">
+      <button type="button" class="btn-ghost" @click="closeAirosModal()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <script src="{% static 'js/chart.min.js' %}"></script>
 <script src="{% static 'js/graficas.js' %}?v=3.1"></script>
-<script src="{% static 'js/radioenlaces.js' %}?v=1.5"></script>
+<script src="{% static 'js/radioenlaces.js' %}?v=1.9"></script>
 <script src="{% static 'js/scripts.js' %}?v=4.1"></script>
 <script defer src="{% static 'js/alpine.min.js' %}"></script>
 </body>

@@ -14,6 +14,8 @@
       _prevRadioStates: null,
       radioSearch: '',
       radioFilter: 'all',
+      radioZoneFilter: 'all',
+      radioPlantFilter: 'all',
       radioChecking: false,
       modalRadioOpen: false,
       radioSaving: false,
@@ -42,6 +44,18 @@
         password_confirm: ''
       },
 
+      modalRadioEventsOpen: false,
+      radioEventsLoading: false,
+      radioEventsFilter: 'all',
+      radioEventsList: [],
+
+      modalAirosOpen: false,
+      airosTarget: null,
+      airosLoading: false,
+      airosError: '',
+      airosData: null,
+      _airosTimer: null,
+
       get radioKpis() {
         const total = this.radioenlaces.length;
         const online = this.radioenlaces.filter(r => r.state === 'Online').length;
@@ -49,10 +63,29 @@
         return { total, online, offline };
       },
 
+      get radioZones() {
+        const set = new Set();
+        for(const r of this.radioenlaces) {
+          if(r.zone) set.add(r.zone);
+        }
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+      },
+
+      get radioPlants() {
+        const set = new Set();
+        for(const r of this.radioenlaces) {
+          if(this.radioZoneFilter !== 'all' && r.zone !== this.radioZoneFilter) continue;
+          if(r.plants) set.add(r.plants);
+        }
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+      },
+
       get filteredRadioenlaces() {
         const q = (this.radioSearch || '').trim().toLowerCase();
         return this.radioenlaces.filter(r => {
           if(this.radioFilter !== 'all' && r.state !== this.radioFilter) return false;
+          if(this.radioZoneFilter !== 'all' && r.zone !== this.radioZoneFilter) return false;
+          if(this.radioPlantFilter !== 'all' && r.plants !== this.radioPlantFilter) return false;
           if(!q) return true;
           return (
             (r.zone || '').toLowerCase().includes(q) ||
@@ -308,6 +341,125 @@
           toast('Error de red al actualizar contraseñas', true);
         } finally {
           this.bulkPassSaving = false;
+        }
+      },
+
+      getRadioDuration(radio) {
+        if(!radio || !radio.state_changed_at) return '';
+        const startMs = new Date(radio.state_changed_at).getTime();
+        if(!Number.isFinite(startMs)) return '';
+        const diffSec = Math.max(0, Math.floor((this.currentTime - startMs) / 1000));
+        const days = Math.floor(diffSec / 86400);
+        const hrs = Math.floor((diffSec % 86400) / 3600);
+        const mins = Math.floor((diffSec % 3600) / 60);
+        const secs = diffSec % 60;
+        const pad = n => String(n).padStart(2, '0');
+        return days > 0
+          ? `${days}d ${pad(hrs)}:${pad(mins)}:${pad(secs)}`
+          : `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+      },
+
+      async openRadioEventsModal() {
+        this.modalRadioEventsOpen = true;
+        await this.fetchRadioEvents();
+      },
+
+      closeRadioEventsModal() {
+        this.modalRadioEventsOpen = false;
+      },
+
+      async fetchRadioEvents() {
+        this.radioEventsLoading = true;
+        try {
+          const res = await fetch(`/api/radioenlaces/eventos/?filter=${encodeURIComponent(this.radioEventsFilter)}`);
+          const data = await res.json();
+          if(data.ok && Array.isArray(data.events)) {
+            this.radioEventsList = data.events;
+          }
+        } catch(e) {
+          toast('Error cargando historial de caídas', true);
+        } finally {
+          this.radioEventsLoading = false;
+        }
+      },
+
+      exportRadioEventsCsv() {
+        if(!this.radioEventsList.length) return;
+        const headers = ['Zona', 'Planta', 'Area', 'Destino', 'Inicio', 'Fin', 'Duracion'];
+        const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const rows = this.radioEventsList.map(ev => [
+          ev.zone, ev.plants, ev.area, ev.endpoint, ev.started_at, ev.ended_at, ev.duration_text
+        ].map(esc).join(','));
+        const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `radioenlaces_caidas_${new Date().toISOString().slice(0,10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast('CSV exportado correctamente');
+      },
+
+      signalBadgeClass(sig) {
+        if(sig === null || sig === undefined) return 'offline';
+        const val = Number(sig);
+        if(val >= -65) return 'online';
+        if(val >= -75) return 'offline';
+        return 'battery';
+      },
+
+      async openAirosModal(radio) {
+        if(this._airosTimer) {
+          clearInterval(this._airosTimer);
+          this._airosTimer = null;
+        }
+        this.airosTarget = radio;
+        this.airosData = null;
+        this.airosError = '';
+        this.modalAirosOpen = true;
+        await this.refreshAirosStatus(false);
+        this._airosTimer = setInterval(() => {
+          if(this.modalAirosOpen && this.airosTarget) {
+            this.refreshAirosStatus(true);
+          }
+        }, 5000);
+      },
+
+      closeAirosModal() {
+        this.modalAirosOpen = false;
+        this.airosTarget = null;
+        if(this._airosTimer) {
+          clearInterval(this._airosTimer);
+          this._airosTimer = null;
+        }
+      },
+
+      async refreshAirosStatus(silent = false) {
+        if(!this.airosTarget || this.airosLoading) return;
+        if(!silent || !this.airosData) {
+          this.airosLoading = true;
+        }
+        if(!silent) {
+          this.airosError = '';
+        }
+        try {
+          const res = await fetch(`/api/radioenlaces/${this.airosTarget.id}/airos/`);
+          const data = await res.json();
+          if(data.ok) {
+            this.airosData = data;
+            this.airosError = '';
+          } else if(!silent || !this.airosData) {
+            this.airosError = data.error || 'No se pudieron obtener métricas de la antena.';
+          }
+        } catch(e) {
+          if(!silent || !this.airosData) {
+            this.airosError = 'Error de red consultando las métricas de la antena.';
+          }
+        } finally {
+          this.airosLoading = false;
         }
       }
     };

@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.db import connection
 
 from panel.models import UPSDevice, TelemetryLog, PowerEvent, Radioenlaces
-from panel.radio_utils import check_radioenlace_status, send_radio_telegram_alert
+from panel.radio_utils import check_radioenlace_status, update_radioenlace_state
 
 
 # Constantes de conexión y latido (sincronizadas con el nuevo firmware del ESP32)
@@ -521,13 +521,10 @@ def run_radioenlaces_loop(stop_event=None, interval=15):
                 if radios:
                     def _check(radio):
                         new_state = check_radioenlace_status(radio)
-                        if radio.state != new_state:
-                            prev_state = radio.state
-                            radio.state = new_state
-                            radio.save(update_fields=['state'])
+                        prev_state = radio.state
+                        if update_radioenlace_state(radio, new_state, notify=True):
                             ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
                             print(f"[{ts}] [RADIOENLACE] {radio.zone} - {radio.area} ({radio.publicIP}:{radio.port}): {prev_state} -> {new_state}")
-                            send_radio_telegram_alert(radio, new_state)
 
                     with ThreadPoolExecutor(max_workers=min(10, len(radios))) as pool:
                         list(pool.map(_check, radios))

@@ -8,8 +8,8 @@ from django.contrib.auth.models import User
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_exempt
 from django.utils import timezone
 from django.db.models import Q
-from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig, Radioenlaces, observations
-from .radio_utils import check_radioenlace_status
+from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig, Radioenlaces, observations, RadioEvent
+from .radio_utils import check_radioenlace_status, encrypt_password, update_radioenlace_state, fetch_airos_status
 
 
 @ensure_csrf_cookie
@@ -1100,6 +1100,7 @@ def serialize_radioenlace(radio):
         'publicIP': ip_str,
         'port': radio.port,
         'state': radio.state,
+        'state_changed_at': timezone.localtime(radio.state_changed_at).isoformat() if radio.state_changed_at else None,
         'protocol': radio.protocol,
         'username': radio.username,
         'has_password': bool(radio.password),
@@ -1171,6 +1172,7 @@ def api_Radioenlaces(request, radio_id=None):
                 password=password,
             )
             radio.state = check_radioenlace_status(radio)
+            radio.state_changed_at = timezone.now()
             radio.save()
             return JsonResponse({
                 'ok': True,
@@ -1208,8 +1210,8 @@ def api_Radioenlaces(request, radio_id=None):
             if body.get('password'):
                 radio.password = str(body['password'])
 
-            radio.state = check_radioenlace_status(radio)
             radio.save()
+            update_radioenlace_state(radio, check_radioenlace_status(radio), notify=False)
             return JsonResponse({
                 'ok': True,
                 'message': f"Radioenlace '{radio.zone} - {radio.area}' actualizado.",
@@ -1299,9 +1301,7 @@ def api_RadioenlacesVerificar(request, radio_id=None):
 
     def _probe(r):
         new_state = check_radioenlace_status(r)
-        if r.state != new_state:
-            r.state = new_state
-            r.save(update_fields=['state'])
+        update_radioenlace_state(r, new_state, notify=True)
         return serialize_radioenlace(r)
 
     if radios:
@@ -1341,7 +1341,7 @@ def api_RadioenlacesBulkPassword(request):
         if password != password_confirm:
             return JsonResponse({'ok': False, 'error': 'Las contraseñas no coinciden.'}, status=400)
 
-        updated = Radioenlaces.objects.all().update(password=password)
+        updated = Radioenlaces.objects.all().update(password=encrypt_password(password))
         return JsonResponse({
             'ok': True,
             'updated': updated,
@@ -1349,6 +1349,90 @@ def api_RadioenlacesBulkPassword(request):
         })
     except Exception as e:
         return JsonResponse({'ok': False, 'error': f'Error actualizando contraseñas: {str(e)}'}, status=400)
+
+
+@csrf_exempt
+def api_RadioEventos(request, radio_id=None):
+    """
+    [API REST] Historial auditable de caídas y reconexiones de radioenlaces.
+    - GET /api/radioenlaces/eventos/
+    - GET /api/radioenlaces/<id>/eventos/
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'Autenticación requerida.'}, status=401)
+
+    if request.method != 'GET':
+        return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+    qs = RadioEvent.objects.select_related('radioenlace').all().order_by('-started_at')
+
+    target_id = radio_id or request.GET.get('radio_id')
+    if target_id:
+        qs = qs.filter(radioenlace_id=target_id)
+
+    flt = (request.GET.get('filter') or 'all').strip().lower()
+    if flt == 'open':
+        qs = qs.filter(ended_at__isnull=True)
+    elif flt == 'closed':
+        qs = qs.filter(ended_at__isnull=False)
+
+    events = []
+    now = timezone.now()
+    for ev in qs[:200]:
+        r = ev.radioenlace
+        is_open = ev.ended_at is None
+        dur_secs = ev.duration_seconds
+        if is_open and ev.started_at:
+            dur_secs = max(0, int((now - ev.started_at).total_seconds()))
+
+        dur_text = format_duration(dur_secs, ev.event_type, ev.ended_at)
+        if is_open and dur_secs is not None:
+            dur_text = f"En curso ({format_duration(dur_secs, 'online', now)})"
+
+        ip_port = f"{r.publicIP}:{r.port}" if r.publicIP and r.port else (r.publicIP or 'Sin IP')
+        events.append({
+            'id': ev.id,
+            'radio_id': r.id,
+            'zone': r.zone,
+            'plants': r.plants,
+            'area': r.area,
+            'endpoint': f"{r.protocol}://{ip_port}",
+            'event_type': ev.event_type,
+            'started_at': format_local_datetime(ev.started_at),
+            'ended_at': format_local_datetime(ev.ended_at) if ev.ended_at else 'En curso',
+            'duration_seconds': dur_secs or 0,
+            'duration_text': dur_text,
+            'is_open': is_open,
+            'detail': ev.detail,
+        })
+
+    return JsonResponse({
+        'ok': True,
+        'count': len(events),
+        'events': events,
+    })
+
+
+@csrf_exempt
+def api_RadioAirosStatus(request, radio_id):
+    """
+    [API REST] Consulta en vivo las métricas de Ubiquiti airOS (/status.cgi)
+    para un radioenlace sin guardar en base de datos.
+    - GET /api/radioenlaces/<id>/airos/
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'Autenticación requerida.'}, status=401)
+
+    if request.method != 'GET':
+        return JsonResponse({'ok': False, 'error': f'Método {request.method} no permitido.'}, status=405)
+
+    radio = Radioenlaces.objects.filter(id=radio_id).first()
+    if not radio:
+        return JsonResponse({'ok': False, 'error': 'Radioenlace no encontrado.'}, status=404)
+
+    result = fetch_airos_status(radio)
+    status_code = 200 if result.get('ok') else 502
+    return JsonResponse(result, status=status_code)
 
 
 

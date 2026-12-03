@@ -29,7 +29,10 @@ urlpatterns = [
     path('api/radioenlaces/', views.api_Radioenlaces, name='api_radioenlaces'),
     path('api/radioenlaces/verificar/', views.api_RadioenlacesVerificar, name='api_radioenlaces_verificar'),
     path('api/radioenlaces/password-masivo/', views.api_RadioenlacesBulkPassword, name='api_radioenlaces_bulk_password'),
+    path('api/radioenlaces/eventos/', views.api_RadioEventos, name='api_radioenlaces_eventos'),
     path('api/radioenlaces/<int:radio_id>/', views.api_Radioenlaces, name='api_radioenlace_detail'),
     path('api/radioenlaces/<int:radio_id>/verificar/', views.api_RadioenlacesVerificar, name='api_radioenlace_verificar_uno'),
     path('api/radioenlaces/<int:radio_id>/observaciones/', views.api_RadioenlaceObservaciones, name='api_radioenlace_observaciones'),
+    path('api/radioenlaces/<int:radio_id>/eventos/', views.api_RadioEventos, name='api_radioenlace_eventos'),
+    path('api/radioenlaces/<int:radio_id>/airos/', views.api_RadioAirosStatus, name='api_radioenlace_airos'),
 ]

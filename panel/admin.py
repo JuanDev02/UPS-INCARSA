@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib import admin
-from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig, Radioenlaces, observations
+from .models import UPSDevice, TelemetryLog, PowerEvent, AlertConfig, Radioenlaces, observations, RadioEvent
 
 @admin.register(UPSDevice)
 class UPSDeviceAdmin(admin.ModelAdmin):
@@ -52,4 +52,12 @@ class ObservationsAdmin(admin.ModelAdmin):
     list_display = ['radioenlace', 'observation', 'created_at']
     list_filter = ['radioenlace']
     search_fields = ['observation']
+
+
+@admin.register(RadioEvent)
+class RadioEventAdmin(admin.ModelAdmin):
+    list_display = ['radioenlace', 'event_type', 'started_at', 'ended_at', 'duration_seconds']
+    list_filter = ['event_type', 'radioenlace']
+    search_fields = ['radioenlace__zone', 'radioenlace__area']
+    date_hierarchy = 'started_at'
 # Register your models here.
